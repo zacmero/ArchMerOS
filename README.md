@@ -807,7 +807,7 @@ Current native messaging app:
 `mero-moji`. Find the app and its bundled Unicode Emoji 17.0 catalog in
 [`mero-moji/`](mero-moji/).
 
-- With an empty search, use the arrow keys to browse immediately.
+- The opening grid starts with up to 16 recently inserted or copied emoji, newest first. `Ctrl+R` hides or shows recents and remembers your choice. With an empty search, the arrow keys browse immediately.
 - Type a search, then press `Enter` to browse its results. `Backspace` returns to the search field with your query intact.
 - Press `Enter` on an emoji to insert it at the original cursor. The picker restores the Hyprland window and types through Wayland or XWayland, keeping the current clipboard intact.
 - Press `Ctrl+Enter` or right-click an emoji to see its skin tones. The `Skin tones` button appears when the selected emoji has variants.

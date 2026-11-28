@@ -32,6 +32,16 @@ def load_catalog():
     return catalog["version"], [Emoji(*entry) for entry in catalog["emoji"]]
 
 
+def index_forms(entries):
+    """Map every selectable glyph, including skin tones, to its base entry and label."""
+    forms = {}
+    for entry in entries:
+        forms[entry.glyph] = (entry, entry.name)
+        for glyph, name in entry.variants:
+            forms[glyph] = (entry, name)
+    return forms
+
+
 def search(entries, query):
     if not query.strip():
         return entries

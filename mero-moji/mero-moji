@@ -8,8 +8,9 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
-from catalog import load_catalog, search
+from catalog import index_forms, load_catalog, search
 from insertion import active_window, insert
+from recents import load_recents, update_recents
 
 
 APP_ID = "org.archmeros.MeroMoji"
@@ -32,6 +33,11 @@ class Picker(Gtk.ApplicationWindow):
         self.add_css_class("mero-moji")
         self.target = target
         self.version, self.catalog = load_catalog()
+        self.forms = index_forms(self.catalog)
+        self.history_path = Path(GLib.get_user_state_dir()) / "mero-moji" / "recents.json"
+        recent, show_recents = load_recents(self.history_path)
+        self.recent_glyphs = [glyph for glyph in recent if glyph in self.forms]
+        self.recent_count = 0
         self.groups = list(dict.fromkeys(entry.group for entry in self.catalog))
         self.results = []
         self.tones = None
@@ -46,6 +52,10 @@ class Picker(Gtk.ApplicationWindow):
         title = Gtk.Label(label="Mero Moji", xalign=0, hexpand=True)
         title.add_css_class("title")
         header.append(title)
+        self.recents_button = Gtk.ToggleButton(label="Recents first", active=show_recents,
+                                              tooltip_text="Show recent emoji first (Ctrl+R)")
+        self.recents_button.connect("toggled", self.recents_toggled)
+        header.append(self.recents_button)
         close = Gtk.Button(icon_name="window-close-symbolic", tooltip_text="Close")
         close.add_css_class("flat")
         close.connect("clicked", lambda _button: self.close())
@@ -106,7 +116,9 @@ class Picker(Gtk.ApplicationWindow):
         label.add_controller(click)
 
     def bind_cell(self, _factory, item):
-        glyph, name = self.visible_items()[item.get_position()]
+        index = item.get_position()
+        glyph = item.get_item().get_string()
+        name = self.item_name(glyph, index)
         label = item.get_child()
         label.set_label(glyph)
         label.set_tooltip_text(name)
@@ -114,6 +126,18 @@ class Picker(Gtk.ApplicationWindow):
 
     def visible_items(self):
         return self.tones if self.tones is not None else self.results
+
+    def item_name(self, glyph, index):
+        name = self.forms[glyph][1]
+        if self.tones is not None:
+            return f"{name} · default" if index == 0 else name
+        return f"{name} · Recently used" if index < self.recent_count else name
+
+    def recents_toggled(self, button):
+        update_recents(self.history_path, visible=button.get_active())
+        if self.category.get_selected() == 0 and not self.entry.get_text().strip():
+            self.query_changed()
+        self.entry.grab_focus_without_selecting()
 
     def query_changed(self, widget=None, *_):
         if self.tones is not None:
@@ -126,15 +150,19 @@ class Picker(Gtk.ApplicationWindow):
             candidates = [entry for entry in self.catalog if entry.version == self.version]
         else:
             candidates = [entry for entry in self.catalog if entry.group == self.groups[group - 2]]
-        self.entries = search(candidates, self.entry.get_text())
-        self.results = [(entry.glyph, entry.name) for entry in self.entries]
+        query = self.entry.get_text()
+        self.results = [entry.glyph for entry in search(candidates, query)]
+        self.recent_count = 0
+        if group == 0 and not query.strip() and self.recents_button.get_active():
+            self.recent_count = len(self.recent_glyphs)
+            self.results = list(dict.fromkeys([*self.recent_glyphs, *self.results]))
         self.refresh_grid()
         if widget is self.category:
             self.entry.grab_focus()
 
     def refresh_grid(self, index=0):
         items = self.visible_items()
-        self.model.splice(0, self.model.get_n_items(), [glyph for glyph, _ in items])
+        self.model.splice(0, self.model.get_n_items(), items)
         self.scroll.get_vadjustment().set_value(0)
         if items:
             self.select(index)
@@ -150,10 +178,12 @@ class Picker(Gtk.ApplicationWindow):
     def update_details(self):
         index = self.selection.get_selected()
         items = self.visible_items()
-        self.name.set_label(items[index][1] if index < len(items) else "No emoji found")
+        name = self.item_name(items[index], index) if index < len(items) else "No emoji found"
+        self.name.set_label(name)
+        self.recents_button.set_sensitive(self.tones is None)
         self.tone_button.set_label("Back to results" if self.tones is not None else "Skin tones")
         self.tone_button.set_visible(self.tones is not None or (
-            index < len(self.entries) and bool(self.entries[index].variants)
+            index < len(items) and bool(self.forms[items[index]][0].variants)
         ))
         if self.tones is not None:
             self.hint.set_label("Arrows  Browse tones     Enter  Insert     Backspace  Results")
@@ -162,7 +192,7 @@ class Picker(Gtk.ApplicationWindow):
         elif self.browsing:
             self.hint.set_label("Arrows  Browse     Enter  Insert     Backspace  Edit     Alt+C  Copy")
         else:
-            self.hint.set_label("Arrows  Browse     Enter  Insert     Alt+C  Copy")
+            self.hint.set_label("Arrows  Browse     Enter  Insert     Alt+C  Copy     Ctrl+R  Toggle recents")
 
     def toggle_tones(self, index=None):
         if self.tones is not None:
@@ -170,15 +200,18 @@ class Picker(Gtk.ApplicationWindow):
             return
         if index is None:
             index = self.selection.get_selected()
-        if index >= len(self.entries) or not self.entries[index].variants:
+        if index >= len(self.results):
+            return
+        glyph = self.results[index]
+        entry = self.forms[glyph][0]
+        if not entry.variants:
             return
         self.result_index = index
-        entry = self.entries[index]
-        self.tones = [(entry.glyph, f"{entry.name} · default"), *entry.variants]
+        self.tones = [entry.glyph, *(variant for variant, _ in entry.variants)]
         self.entry.set_editable(False)
         self.category.set_sensitive(False)
         self.entry.grab_focus()
-        self.refresh_grid()
+        self.refresh_grid(self.tones.index(glyph))
 
     def close_tones(self):
         self.tones = None
@@ -189,6 +222,10 @@ class Picker(Gtk.ApplicationWindow):
 
     def handle_key(self, _controller, key, _code, modifiers):
         index = self.selection.get_selected()
+        if key == Gdk.KEY_r and modifiers & Gdk.ModifierType.CONTROL_MASK:
+            if self.recents_button.get_sensitive():
+                self.recents_button.set_active(not self.recents_button.get_active())
+            return True
         if key == Gdk.KEY_Escape:
             self.close() if self.tones is None else self.close_tones()
             return True
@@ -230,7 +267,7 @@ class Picker(Gtk.ApplicationWindow):
         items = self.visible_items()
         if index >= len(items) or not self.get_visible():
             return
-        glyph, _ = items[index]
+        glyph = items[index]
         self.set_visible(False)
         self.get_display().flush()
         GLib.idle_add(self.deliver, glyph, copy)
@@ -247,6 +284,7 @@ class Picker(Gtk.ApplicationWindow):
                 "Clipboard unavailable." if copy else "Insertion unavailable. Alt+C copies the emoji."
             ))
         else:
+            update_recents(self.history_path, used=glyph)
             self.close()
         return GLib.SOURCE_REMOVE
 

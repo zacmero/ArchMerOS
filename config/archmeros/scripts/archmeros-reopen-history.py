@@ -19,7 +19,6 @@ MAX_LAUNCHES = 120
 MAX_HISTORY = 20
 SNAPSHOT_REFRESH_DELAY = 0.14
 SOCKET_RETRY_DELAY = 1.0
-FOLDER_SEARCH_LIMIT = 12000
 
 
 def ensure_cache_dir() -> None:
@@ -61,7 +60,7 @@ def normalize(value: str | None) -> str:
 
 
 def normalize_address(value: str | None) -> str:
-    return normalize(value)
+    return normalize(value).removeprefix("0x")
 
 
 def read_cmdline(pid: int) -> list[str]:
@@ -211,123 +210,16 @@ def thunar_title_folder(title: str) -> str:
     return raw_title[: -len(suffix)].strip()
 
 
-def user_folder_roots() -> list[Path]:
-    home = Path.home()
-    return [home / "Desktop", home / "Documents", home / "Downloads", home / "projects"]
-
-
-def find_unique_user_folder(folder_name: str) -> Path | None:
-    if not folder_name or "/" in folder_name:
-        return None
-
-    ignored = {".git", ".cache", ".local", ".npm-global", ".venv", "build", "dist", "node_modules", "vendor", "venv"}
-    matches: list[Path] = []
-    visited: set[Path] = set()
-    scanned = 0
-
-    for root in user_folder_roots():
-        if not root.is_dir():
-            continue
-        for current, directories, _ in os.walk(root, followlinks=True):
-            current_path = Path(current)
-            resolved_path = current_path.resolve()
-            if resolved_path in visited:
-                directories[:] = []
-                continue
-            visited.add(resolved_path)
-            directories[:] = [name for name in directories if not name.startswith(".") and name not in ignored]
-            scanned += len(directories)
-            if current_path.name == folder_name:
-                matches.append(current_path)
-                if len(matches) > 1:
-                    return None
-            if scanned >= FOLDER_SEARCH_LIMIT:
-                return None
-
-    return matches[0] if len(matches) == 1 else None
-
-
-def thunar_folder_from_accessibility(title: str) -> Path | None:
-    folder_name = thunar_title_folder(title)
-    if not folder_name:
-        return None
-
-    try:
-        import gi
-
-        gi.require_version("Atspi", "2.0")
-        from gi.repository import Atspi
-
-        Atspi.init()
-        desktop = Atspi.get_desktop(0)
-    except Exception:
-        return None
-
-    matches: set[Path] = set()
-    for app_index in range(desktop.get_child_count()):
-        try:
-            app = desktop.get_child_at_index(app_index)
-            if app.get_name() != "Thunar":
-                continue
-            for window_index in range(app.get_child_count()):
-                window = app.get_child_at_index(window_index)
-                if window.get_role_name() != "frame" or window.get_name() != title:
-                    continue
-                stack = [window]
-                while stack:
-                    node = stack.pop()
-                    if node.get_role_name() == "text":
-                        location = Atspi.Text.get_text(node, 0, -1).strip()
-                        folder = Path(location).expanduser()
-                        if folder.name == folder_name and folder.is_dir():
-                            matches.add(folder.resolve())
-                    stack.extend(
-                        node.get_child_at_index(index)
-                        for index in range(node.get_child_count())
-                    )
-        except Exception:
-            continue
-
-    return matches.pop() if len(matches) == 1 else None
-
-
 def resolve_thunar_folder(title: str, previous_command: list[str]) -> Path | None:
-    exact_folder = thunar_folder_from_accessibility(title)
-    if exact_folder is not None:
-        return exact_folder
+    folder_name = thunar_title_folder(title)
+    location = Path(folder_name)
+    if location.is_absolute() and location.is_dir():
+        return location
 
     previous_folder = thunar_folder_from_command(previous_command)
-    if previous_folder is not None and previous_folder.name == thunar_title_folder(title):
+    if previous_folder is not None and previous_folder.name == folder_name:
         return previous_folder
     return None
-
-    # Legacy inference retained below temporarily for rollback comparison.
-    folder_name = thunar_title_folder(title)
-    previous_folder = thunar_folder_from_command(previous_command)
-    if not folder_name:
-        return previous_folder
-
-    if previous_folder is not None:
-        current = previous_folder.resolve()
-        if current.name == folder_name:
-            return current
-
-        child = current / folder_name
-        if child.is_dir():
-            return child
-
-        ancestor = current.parent
-        while ancestor != ancestor.parent:
-            if ancestor.name == folder_name:
-                return ancestor
-            ancestor = ancestor.parent
-
-    home = Path.home()
-    for standard_folder in (home, home / "Desktop", home / "Downloads", home / "Documents"):
-        if standard_folder.name == folder_name and standard_folder.is_dir():
-            return standard_folder
-
-    return find_unique_user_folder(folder_name) or previous_folder
 
 
 def refresh_window_snapshot(windows: dict[str, dict], address: str) -> bool:
@@ -357,7 +249,7 @@ def build_history_item(window: dict) -> dict:
     pid = int(window.get("pid") or 0)
     title = window.get("title", "")
     if klass == "thunar":
-        folder = thunar_folder_from_accessibility(title)
+        folder = resolve_thunar_folder(title, [])
         command = (
             [
                 str(Path.home() / ".config/archmeros/scripts/archmeros-thunar.sh"),
@@ -424,12 +316,13 @@ def reopen(scope: str) -> int:
             continue
         candidate_command = candidate.get("command") or []
         if candidate.get("kind") == "folder":
-            folder = resolve_thunar_folder(candidate.get("title", ""), candidate_command)
-            if folder is not None:
-                candidate_command = [
-                    str(Path.home() / ".config/archmeros/scripts/archmeros-thunar.sh"),
-                    str(folder),
-                ]
+            folder = thunar_folder_from_command(candidate_command)
+            if folder is None:
+                continue
+            candidate_command = [
+                str(Path.home() / ".config/archmeros/scripts/archmeros-thunar.sh"),
+                str(folder),
+            ]
         if candidate_command:
             item = candidate
             command = candidate_command
@@ -495,11 +388,20 @@ def listen() -> int:
     except OSError:
         return 0
 
-    windows = snapshot_windows()
+    try:
+        subprocess.run(
+            ["xfconf-query", "-c", "thunar", "-p", "/misc-window-title-style",
+             "-n", "-t", "string", "-s", "THUNAR_WINDOW_TITLE_STYLE_FULL_PATH_WITH_THUNAR_SUFFIX"],
+            check=True, timeout=3,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(f"Could not configure Thunar window titles: {exc}", file=sys.stderr)
+
     while True:
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
                 sock.connect(str(socket_path))
+                windows = snapshot_windows()
                 with sock.makefile("r", encoding="utf-8", errors="ignore") as events:
                     for raw_line in events:
                         line = raw_line.strip()
@@ -516,20 +418,18 @@ def listen() -> int:
                                 append_history_item(item)
                             continue
 
-            if event_name == "openwindow":
-                time.sleep(SNAPSHOT_REFRESH_DELAY)
-                address = normalize_address(payload.split(",", 1)[0])
-                if address:
-                    if not refresh_window_snapshot(windows, address):
-                        windows = snapshot_windows()
-                else:
-                    windows = snapshot_windows()
-                continue
+                        if event_name == "openwindow":
+                            time.sleep(SNAPSHOT_REFRESH_DELAY)
+                            address = normalize_address(payload.split(",", 1)[0])
+                            if not address or not refresh_window_snapshot(windows, address):
+                                windows = snapshot_windows()
+                            continue
 
-            if event_name in {"activewindowv2", "windowtitle", "windowtitlev2"}:
-                address = normalize_address(payload.split(",", 1)[0])
-                if address:
-                    refresh_window_snapshot(windows, address)
+                        if event_name in {"activewindowv2", "windowtitle", "windowtitlev2"}:
+                            address = normalize_address(payload.split(",", 1)[0])
+                            if address:
+                                refresh_window_snapshot(windows, address)
+            time.sleep(SOCKET_RETRY_DELAY)
         except KeyboardInterrupt:
             return 0
         except Exception:

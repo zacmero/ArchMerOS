@@ -350,7 +350,7 @@ hl.bind("ALT + SHIFT + asciitilde", pop_shrink)
 -- Miscellaneous
 hl.bind(mod .. " + SHIFT + P", hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-wdisplays.py"))
 hl.bind(mod .. " + SHIFT + B", hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-refresh-shell.sh"))
-hl.bind(mod .. " + M",         hl.dsp.exec_cmd("[workspace 11 silent] ~/.config/archmeros/scripts/archmeros-youtube-music.sh"))
+hl.bind(mod .. " + M",         hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-youtube-music.sh"))
 hl.bind(mod .. " + N",         hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-note.sh"))
 hl.bind(mod .. " + SHIFT + N", hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-productivity.sh"))
 hl.bind(mod .. " + G",         hl.dsp.exec_cmd("~/.config/archmeros/scripts/archmeros-telegram.sh"))
@@ -676,8 +676,10 @@ hl.window_rule({
 -- YouTube Music auto-workspace
 hl.window_rule({
     name  = "youtube-music-ws11",
-    match = { title = "^(.* - )?YouTube Music$" },
+    match = { class = "^archmeros-youtube-music$" },
     workspace = "11 silent",
+    no_initial_focus = true,
+    suppress_event = "activate activatefocus",
 })
 
 

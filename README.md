@@ -729,6 +729,20 @@ hidden on systems where the desktop package is not installed.
 
 Firefox remains the main browser. ArchMerOS still uses isolated Chromium-style web apps for some tools, but YouTube Music now uses a dedicated Firefox app shell because Chromium was a bad ad-blocking host.
 
+[Desktop associations](config/mimeapps.list) send HTTP, HTTPS, HTML and XHTML
+to Firefox, including external links opened by Obsidian and ChatGPT Desktop.
+To check the default without opening a window, run
+`xdg-settings check default-web-browser firefox.desktop` (expected: `yes`).
+
+The Chromium ChatGPT web app keeps its existing profile and login. Its
+[link handler](config/archmeros/extensions/chatgpt-links) sends external web
+links, including Ctrl-clicks, middle-clicks and link popups, to the desktop
+default via `gio open`. Conversation links, recognized sign-in flows and links
+marked for download stay in the app. If the desktop opener fails, Chromium
+keeps the link available. The handler loads only in that web app; it does not monitor normal
+Chromium or run a background daemon. After an update, fully quit and reopen
+**only the ChatGPT web app** to load it.
+
 Tracked launcher:
 
 - [config/archmeros/scripts/archmeros-webapp.sh](/home/zacmero/projects/ArchMerOS/config/archmeros/scripts/archmeros-webapp.sh)
@@ -1075,9 +1089,9 @@ Current behavior:
 - files opened from that popped PARA window now keep the same front-of-focus workflow:
   - images open through repo-owned `imv.desktop`
   - audio/video open through repo-owned `mpv.desktop`
-  - PDFs and HTML documents open through repo-owned `archmeros-browser.desktop`
+  - HTML and XHTML open in Firefox; PDFs and XML still use `archmeros-browser.desktop`
   - text/code files open through repo-owned `nvim.desktop`
-- those desktop overrides all route through ArchMerOS launch promotion so the opened file appears as the new front card on the active workspace/monitor instead of hiding behind Thunar
+- the promoted file handlers open a front card on the active workspace/monitor; Firefox uses its normal window and tab behavior
 
 Current known PARA roots:
 

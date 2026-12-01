@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "ArchMerOS ChatGPT external links",
+  "version": "1.0",
+  "description": "Open links from the ChatGPT web app in the desktop's default browser.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm8ly9m0aTDQ/od472eQ2B71vr9X5uhWLEOmeDOyxFgr0holak3oRxWZ0tufzJqWhwSYqOhM+M1FzlHkpCogNFY228l6bmfbxpC3vOq21pG5wMxFx6FVlAoIfAJnQDYYTXe7NM+FNevnUyY554vBnow3h7Ttod+TwqygaIV7oh3hmT/5G7rSQ4PGevHDyzEZswZtYD0hjw1jHNft3zy7WD78QF9nGfoFmL5E7qglyc8ntIPEe6FU56I7lDSAE5e+v9EoRUccP1u5/7qaFfoCFtMzbjXYNgBwIm2M4ETro1wR9YIkwjqRAdtSHBmY24vowerm5l7egfbPGKzMEvV+luQIDAQAB",
+  "permissions": ["nativeMessaging", "webNavigation"],
+  "host_permissions": ["https://chatgpt.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://chatgpt.com/*"],
+    "js": ["routing.js", "links.js"],
+    "run_at": "document_start"
+  }]
+}

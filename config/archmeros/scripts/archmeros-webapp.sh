@@ -91,6 +91,15 @@ fi
 extra_args=()
 browser_command=("$browser")
 
+if [[ "$app_id" == "chatgpt" ]]; then
+  links_dir="$HOME/.config/archmeros/extensions/chatgpt-links"
+  if python3 "$links_dir/open-link.py" --register "$profile_root"; then
+    extra_args+=(--load-extension="$links_dir")
+  else
+    printf 'ChatGPT external-link integration unavailable; using app navigation.\n' >&2
+  fi
+fi
+
 if [[ "$app_id" == "photopea" ]]; then
   browser_command=(python3 "$HOME/.config/archmeros/scripts/archmeros-photopea-browser.py" "$browser")
   # Preserve the workspace layout extension, excluding all other extensions.

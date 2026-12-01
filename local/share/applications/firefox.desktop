@@ -10,7 +10,7 @@ StartupNotify=true
 StartupWMClass=firefox
 DBusActivatable=false
 Categories=GNOME;GTK;Network;WebBrowser;
-MimeType=application/pdf;text/html;text/xml;x-scheme-handler/http;x-scheme-handler/https;
+MimeType=application/pdf;text/html;application/xhtml+xml;text/xml;x-scheme-handler/http;x-scheme-handler/https;
 Actions=new-window;new-private-window;open-profile-manager;
 
 [Desktop Action new-window]

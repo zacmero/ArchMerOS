@@ -1,5 +1,7 @@
 # Bootloader
 
+> For the active December 2026 workstation boot incident and the exact source-derived six-entry menu, shared ESP migration, backup and kernel contract, see [Workstation boot contract and recovery handoff](workstation-boot-contract.md). The apply scripts below are deployment tools, not a firmware-entry repair procedure. If the EFI executable survives, restore registration first without regenerating configuration.
+
 ## Current Default
 
 ArchMerOS currently defaults to the plain GRUB `gfxterm` selector rather than a full GRUB theme.

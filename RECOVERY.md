@@ -1,5 +1,7 @@
 # ArchMerOS Recovery Guide
 
+> **Active workstation recovery (2026-12-03):** Read [the current workstation boot contract](docs/workstation-boot-contract.md) and [maintenance incident runbook](https://github.com/zacmero/mero-maintenance/blob/main/guides/archmeros-uefi-boot-recovery-2026-12-03.md) first. The disk names below are historical, predating the SSD migration: Arch now lives on the Patriot 1 TB GPT disk, partition 5; swap is partition 6 and shared EFI partition 1. The old TEAM SSD is no longer the native Arch root. A missing UEFI entry does not require a GRUB rebuild. Current backup filenames are grub.default.bak, 40_custom.bak, 10_linux.bak, grub.cfg.bak and shared-esp/esp-backup/ where applicable. Do not run the example restore commands below uncritically; validate backup UUIDs and follow the active runbook's least-invasive recovery gates.
+
 This guide is the safety net for future bootloader work.
 
 The main point:

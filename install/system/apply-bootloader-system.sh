@@ -24,6 +24,8 @@ cp -a "${grub_default}" "${backup_root}/grub.default.bak"
 cp -a "${grub_custom}" "${backup_root}/40_custom.bak" 2>/dev/null || true
 cp -a "${grub_linux}" "${backup_root}/10_linux.bak" 2>/dev/null || true
 cp -a "${grub_cfg}" "${backup_root}/grub.cfg.bak" 2>/dev/null || true
+cp -a /boot/grub/grubenv "${backup_root}/grubenv.bak" 2>/dev/null || true
+cp -a /etc/fstab "${backup_root}/fstab.bak" 2>/dev/null || true
 
 install -m 0644 "${theme_source_dir}/theme.txt" "${theme_target_dir}/theme.txt"
 if compgen -G "/usr/share/grub/themes/starfield/terminal_box_*.png" > /dev/null; then
@@ -55,6 +57,10 @@ grub-mkfont -s 30 -o "${theme_target_dir}/BitstreamVeraSansMonoBold30.pf2" "${mo
 grub-mkfont -s 40 -o "${theme_target_dir}/BitstreamVeraSansMonoBold40.pf2" "${mono_font_bold}"
 
 root_uuid="$(findmnt -no UUID /)"
+if [[ -z "${root_uuid:-}" ]]; then
+  printf 'apply-bootloader-system: could not determine UUID for /\n' >&2
+  exit 1
+fi
 boot_has_intel_ucode=0
 [[ -f /boot/intel-ucode.img ]] && boot_has_intel_ucode=1
 
@@ -174,11 +180,20 @@ if [[ -f "${grub_linux}" ]]; then
   chmod 0644 "${grub_linux}"
 fi
 
-python3 - <<'PY' "${grub_default}" "${theme_target_dir}/theme.txt"
+default_cmdline="${quiet_args}"
+if [[ -f /etc/modprobe.d/archmeros-nvidia.conf ]] || grep -qE 'nvidia_drm\.modeset=1' "${grub_default}" 2>/dev/null; then
+  for nv_arg in rd.driver.blacklist=nouveau modprobe.blacklist=nouveau nvidia_drm.modeset=1 nvidia_drm.fbdev=1; do
+    if [[ " ${default_cmdline} " != *" ${nv_arg} "* ]]; then
+      default_cmdline="${default_cmdline} ${nv_arg}"
+    fi
+  done
+fi
+
+python3 - <<'PY' "${grub_default}" "${theme_target_dir}/theme.txt" "${default_cmdline}"
 import re
 import sys
 
-path, theme = sys.argv[1], sys.argv[2]
+path, theme, default_cmdline = sys.argv[1], sys.argv[2], sys.argv[3]
 with open(path, "r", encoding="utf-8") as f:
     text = f.read()
 
@@ -187,7 +202,7 @@ replacements = {
     r"^GRUB_DISTRIBUTOR=.*$": "GRUB_DISTRIBUTOR='ArchMerOS'",
     r"^GRUB_TIMEOUT=.*$": "GRUB_TIMEOUT='4'",
     r"^GRUB_TIMEOUT_STYLE=.*$": "GRUB_TIMEOUT_STYLE=menu",
-    r"^GRUB_CMDLINE_LINUX_DEFAULT=.*$": "GRUB_CMDLINE_LINUX_DEFAULT='usbcore.autosuspend=-1 quiet loglevel=3 systemd.show_status=false vt.global_cursor_default=0'",
+    r"^GRUB_CMDLINE_LINUX_DEFAULT=.*$": f"GRUB_CMDLINE_LINUX_DEFAULT='{default_cmdline}'",
     r"^#?GRUB_FONT=.*$": "GRUB_FONT='/boot/grub/themes/archmeros-80s/DejaVuSansMono18.pf2'",
     r"^#?GRUB_TERMINAL_OUTPUT=.*$": "GRUB_TERMINAL_OUTPUT=gfxterm",
     r"^#?GRUB_COLOR_NORMAL=.*$": "GRUB_COLOR_NORMAL='light-cyan/black'",
@@ -208,7 +223,13 @@ with open(path, "w", encoding="utf-8") as f:
     f.write(text)
 PY
 
-grub-mkconfig -o "${grub_cfg}"
+staged_cfg="${grub_cfg}.staged"
+rm -f "${staged_cfg}"
+grub-mkconfig -o "${staged_cfg}"
+if command -v grub-script-check >/dev/null 2>&1; then
+  grub-script-check "${staged_cfg}"
+fi
+mv -f "${staged_cfg}" "${grub_cfg}"
 
 printf 'archmeros bootloader applied\n'
 printf 'backup: %s\n' "${backup_root}"

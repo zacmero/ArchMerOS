@@ -110,7 +110,20 @@ for modules_dir in /usr/lib/modules/*; do
   dracut --force --no-hostonly "/boot/initramfs-${pkgbase}-fallback.img" "${kver}"
 done
 
-grub-mkconfig -o "${grub_cfg}"
+# Keep custom 40_custom quiet entries aligned with the detected resume UUID when run standalone.
+if [[ -f /etc/grub.d/40_custom ]] && grep -q "menuentry 'ArchMerOS'" /etc/grub.d/40_custom; then
+  if ! grep -q "resume=UUID=${resume_uuid}" /etc/grub.d/40_custom; then
+    bash "${repo_root}/install/system/apply-bootloader-system.sh"
+  fi
+fi
+
+staged_cfg="${grub_cfg}.staged"
+rm -f "${staged_cfg}"
+grub-mkconfig -o "${staged_cfg}"
+if command -v grub-script-check >/dev/null 2>&1; then
+  grub-script-check "${staged_cfg}"
+fi
+mv -f "${staged_cfg}" "${grub_cfg}"
 
 printf 'archmeros hibernate profile applied\n'
 printf 'resume:   UUID=%s\n' "${resume_uuid}"

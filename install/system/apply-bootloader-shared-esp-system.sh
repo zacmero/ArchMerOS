@@ -13,6 +13,8 @@ timestamp="$(date +%Y%m%d-%H%M%S)"
 backup_root="/boot/grub/archmeros-backups/${timestamp}/shared-esp"
 
 detect_esp_device() {
+  local root_source root_disk esp_candidates
+
   if [[ -n "${ARCHMEROS_SHARED_ESP_DEVICE:-}" ]]; then
     printf '%s\n' "${ARCHMEROS_SHARED_ESP_DEVICE}"
     return 0
@@ -23,12 +25,35 @@ detect_esp_device() {
     return 0
   fi
 
-  if blkid -t PARTLABEL='EFI system partition' -o device 2>/dev/null | head -n 1 | grep -q .; then
-    blkid -t PARTLABEL='EFI system partition' -o device 2>/dev/null | head -n 1
+  if mountpoint -q "${efi_mount}"; then
+    root_source="$(findmnt -no SOURCE "${efi_mount}" || true)"
+    if [[ -n "${root_source:-}" && -b "${root_source}" ]]; then
+      printf '%s\n' "${root_source}"
+      return 0
+    fi
+  fi
+
+  # Prefer the GPT ESP on the same physical disk as /, avoiding unrelated drives.
+  root_source="$(findmnt -no SOURCE / 2>/dev/null || true)"
+  if [[ -n "${root_source:-}" && -b "${root_source}" ]]; then
+    root_disk="$(lsblk -no PKNAME "${root_source}" 2>/dev/null | head -n 1 || true)"
+    if [[ -n "${root_disk:-}" && -b "/dev/${root_disk}" ]]; then
+      esp_candidates="$(lsblk -nrpo NAME,PARTTYPE,FSTYPE "/dev/${root_disk}" 2>/dev/null | awk 'tolower($2) == "c12a7328-f81f-11d2-ba4b-00a0c93bc93b" && $3 == "vfat" { print $1 }')"
+      if [[ -n "${esp_candidates:-}" && "$(printf '%s\n' "${esp_candidates}" | wc -l)" -eq 1 ]]; then
+        printf '%s\n' "${esp_candidates}"
+        return 0
+      fi
+    fi
+  fi
+
+  esp_candidates="$(blkid -t PARTLABEL='EFI system partition' -o device 2>/dev/null || true)"
+  if [[ -n "${esp_candidates:-}" && "$(printf '%s\n' "${esp_candidates}" | wc -l)" -eq 1 ]]; then
+    printf '%s\n' "${esp_candidates}"
     return 0
   fi
 
-  lsblk -nrpo NAME,FSTYPE | awk '$2 == "vfat" { print $1; exit }'
+  printf 'apply-bootloader-shared-esp-system: ambiguous or missing ESP; set ARCHMEROS_SHARED_ESP_DEVICE or ARCHMEROS_SHARED_ESP_UUID\n' >&2
+  return 1
 }
 
 esp_device="$(detect_esp_device)"
@@ -57,6 +82,7 @@ else
 fi
 
 cp -a "${efi_mount}/." "${backup_root}/esp-backup"
+cp -a /etc/fstab "${backup_root}/fstab.bak" 2>/dev/null || true
 
 if grep -Eq '^[[:space:]]*UUID=.*[[:space:]]+/boot/efi[[:space:]]+vfat' /etc/fstab; then
   python3 - <<'PY' "/etc/fstab" "${esp_uuid}"
@@ -90,20 +116,49 @@ grub_install_args=(
   --recheck
 )
 
-if [[ ! -d /sys/firmware/efi ]]; then
+efi_vars_available=0
+if [[ -d /sys/firmware/efi/efivars ]]; then
+  efi_vars_available=1
+else
   grub_install_args+=(--no-nvram)
 fi
 
 grub-install "${grub_install_args[@]}"
+
+loader_path="${efi_mount}/EFI/ArchMerOS/grubx64.efi"
+if [[ ! -s "${loader_path}" ]]; then
+  printf 'apply-bootloader-shared-esp-system: expected EFI loader missing or empty: %s\n' "${loader_path}" >&2
+  exit 1
+fi
+
+esp_partuuid="$(blkid -s PARTUUID -o value "${esp_device}" 2>/dev/null || true)"
+esp_parent_disk="$(lsblk -no PKNAME "${esp_device}" 2>/dev/null | head -n 1 || true)"
+esp_part_num="$(cat "/sys/class/block/${esp_device##*/}/partition" 2>/dev/null || true)"
+
+if [[ "${efi_vars_available}" -eq 1 ]] && command -v efibootmgr >/dev/null 2>&1; then
+  if ! efibootmgr -v 2>/dev/null | grep -qiE 'ArchMerOS.*\\EFI\\ArchMerOS\\grubx64\.efi'; then
+    if [[ -n "${esp_parent_disk:-}" && -n "${esp_part_num:-}" ]]; then
+      efibootmgr --create --disk "/dev/${esp_parent_disk}" --part "${esp_part_num}" \
+        --label ArchMerOS --loader '\EFI\ArchMerOS\grubx64.efi'
+    fi
+  fi
+  if [[ -n "${esp_partuuid:-}" ]] && ! efibootmgr -v 2>/dev/null | grep -qiE "ArchMerOS.*${esp_partuuid}.*grubx64\\.efi"; then
+    printf 'apply-bootloader-shared-esp-system: WARNING: ArchMerOS NVRAM entry could not be matched to ESP PARTUUID %s\n' "${esp_partuuid}" >&2
+  fi
+fi
 
 printf 'archmeros shared ESP bootloader applied\n'
 printf 'efi-device: %s\n' "${esp_device}"
 printf 'efi-uuid:   %s\n' "${esp_uuid}"
 printf 'efi-mount:  %s\n' "${efi_mount}"
 printf 'backup:     %s\n' "${backup_root}"
-printf 'loader:     %s\n' "${efi_mount}/EFI/ArchMerOS/grubx64.efi"
+printf 'loader:     %s\n' "${loader_path}"
 
-if [[ ! -d /sys/firmware/efi ]]; then
-  printf 'note: system is currently booted in BIOS/CSM mode, so no UEFI NVRAM boot entry was created\n'
-  printf 'next: either add \\EFI\\ArchMerOS\\grubx64.efi as a BIOS boot option manually or boot ArchMerOS once in UEFI mode and rerun this script\n'
+if [[ "${efi_vars_available}" -eq 0 ]]; then
+  printf 'note: UEFI efivars are unavailable in this session (BIOS/CSM or chroot without efivarfs), so no NVRAM boot entry was created\n'
+  if [[ -n "${esp_parent_disk:-}" && -n "${esp_part_num:-}" ]]; then
+    printf 'next: boot in UEFI mode and run: efibootmgr --create --disk /dev/%s --part %s --label ArchMerOS --loader '\''\\EFI\\ArchMerOS\\grubx64.efi'\''\n' "${esp_parent_disk}" "${esp_part_num}"
+  else
+    printf 'next: boot ArchMerOS once in UEFI mode and rerun this script so NVRAM registration is written\n'
+  fi
 fi

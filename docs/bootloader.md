@@ -47,10 +47,10 @@ The bootloader script:
 - backs up `/etc/default/grub`
 - backs up `/etc/grub.d/40_custom`
 - backs up `/etc/grub.d/10_linux`
-- backs up `/boot/grub/grub.cfg`
+- backs up `/boot/grub/grub.cfg`, `/boot/grub/grubenv`, and `/etc/fstab`
 - regenerates GRUB fonts under `/boot/grub/themes/archmeros-80s`
-- rewrites the ArchMerOS menu entries
-- regenerates `/boot/grub/grub.cfg`
+- rewrites the ArchMerOS menu entries (and preserves `resume=UUID=...` and NVIDIA kernel args in `GRUB_CMDLINE_LINUX_DEFAULT`)
+- stages `/boot/grub/grub.cfg.staged` and validates it with `grub-script-check` before replacing `/boot/grub/grub.cfg`
 
 `install/system/apply-system.sh` now auto-selects this shared-ESP path when the machine looks like the Windows-owned/shared-ESP layout used on this workstation. The manual script remains available when you want to force the migration yourself.
 
@@ -63,12 +63,12 @@ Those boot to `multi-user.target` with `nomodeset` so they bypass more of the gr
 
 The shared-ESP migration script additionally:
 
-- detects or accepts the shared EFI partition
+- detects or accepts the shared EFI partition safely (checking `ARCHMEROS_SHARED_ESP_DEVICE`, `ARCHMEROS_SHARED_ESP_UUID`, mounted `/boot/efi`, or the GPT ESP on the same parent disk as `/` — never blindly picking an arbitrary FAT partition across disks)
 - mounts it at `/boot/efi`
-- backs up the current EFI contents
+- backs up the current EFI contents and `/etc/fstab`
 - adds `/boot/efi` to `/etc/fstab`
-- installs `EFI/ArchMerOS/grubx64.efi` without touching `EFI/Microsoft`
-- uses `--no-nvram` automatically if the current Linux session is still booted in BIOS/CSM mode
+- installs `EFI/ArchMerOS/grubx64.efi` without touching `EFI/Microsoft` and verifies the `.efi` file is non-empty
+- checks `/sys/firmware/efi/efivars`: uses `--no-nvram` only when `efivars` are unavailable, and otherwise verifies/creates the `ArchMerOS` entry in UEFI NVRAM via `efibootmgr`
 
 On GRUB-based ArchMerOS systems, boot image generation is also pinned away from Boot Loader Specification layout through:
 

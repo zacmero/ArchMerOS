@@ -1,6 +1,6 @@
 # Workstation boot contract and recovery handoff — 2026-12-03
 
-Status: native Arch boot incident open; Windows currently boots in UEFI. For the machine-specific disk map and evidence, use the [active mero-maintenance runbook](https://github.com/zacmero/mero-maintenance/blob/main/guides/archmeros-uefi-boot-recovery-2026-12-03.md). This document records what the actual ArchMerOS implementation does, what history establishes, and what must not be overwritten. It is not an installer.
+Status: **RESOLVED (2026-12-03)** — native UEFI ArchMerOS boot is restored on Patriot partition 5 (`Boot0001* ArchMerOS` first in `BootOrder: 0001,0000`, `Boot0000* Windows Boot Manager` retained second), and the shared-ESP/bootloader/hibernate scripts have been hardened for future installs. For the machine-specific incident timeline and verification, see the [mero-maintenance recovery runbook](https://github.com/zacmero/mero-maintenance/blob/main/guides/archmeros-uefi-boot-recovery-2026-12-03.md). This document records the ArchMerOS boot contract and must not be overwritten. It is not an installer.
 
 ## Source authority and provenance
 
@@ -157,4 +157,4 @@ Only if necessary after verified backups, restore/reinstall just the Arch EFI lo
 
 ## 7. Post-recovery follow-up (not emergency scope)
 
-Record actual working NVRAM entry, exact EFI path and original boot order; save a verified external ESP backup, boot files and current machine-specific UUIDs privately. Investigate whether fallback EFI is available before considering a deliberate fallback install. Do not use stale March/April UUIDs or resize the ESP during recovery. Future hardening: safer explicit ESP selection in scripts, backup of fstab/grubenv before mutation, configuration staging and validation, sync documentation with actual backup names, and regression tests for the generated menu and kernel/resume parameter handling. These are proposed changes, not implemented here.
+- **Hardening implemented:** `apply-bootloader-shared-esp-system.sh` now resolves the ESP safely on the same parent disk as `/` (removing the multi-disk `vfat` fallback), checks `/sys/firmware/efi/efivars`, verifies `grubx64.efi` and `efibootmgr` NVRAM registration, and backs up `fstab`. `apply-bootloader-system.sh` and `apply-hibernate-system.sh` back up `grubenv`/`fstab`, preserve `resume=UUID=` and NVIDIA args in `GRUB_CMDLINE_LINUX_DEFAULT`, keep `40_custom` aligned on standalone hibernate runs, and validate `grub.cfg.staged` with `grub-script-check` before replacing `grub.cfg`.

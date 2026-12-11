@@ -287,6 +287,8 @@ hl.bind("ALT + code:79", hl.dsp.focus({ workspace = 7 }))
 hl.bind("ALT + code:80", hl.dsp.focus({ workspace = 8 }))
 hl.bind("ALT + code:81", hl.dsp.focus({ workspace = 9 }))
 
+require("keypad_workspaces").bind()
+
 -- Workspace switching (SUPER + number)
 hl.bind(mod .. " + 1", hl.dsp.focus({ workspace = 1 }))
 hl.bind(mod .. " + 2", hl.dsp.focus({ workspace = 2 }))

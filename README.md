@@ -511,6 +511,7 @@ These are the bindings that should be treated as current ArchMerOS behavior unle
 - `Alt+1` to `Alt+9`: switch main workspaces
 - `Alt+KP_1` to `Alt+KP_9`: switch main workspaces from the numpad with NumLock on
 - `Alt+numpad 1-9` also has raw `code:` fallback binds in Hyprland for stubborn keypad mappings
+- `Ctrl+numpad 1-9` (Lua session): switch main workspaces while the Num Lock indicator is on. With Num Lock off, these keys go to the focused app. In imv, `Ctrl+numpad 4` and `Ctrl+numpad 6` still navigate images.
 - `Ctrl+Alt+Left` / `Ctrl+Alt+Right`: cycle workspaces
 - `Ctrl+Alt+code:105` / `Ctrl+Alt+code:106`: raw arrow fallback binds for stubborn keyboards
 - `Super+mouse wheel`: cycle workspaces
